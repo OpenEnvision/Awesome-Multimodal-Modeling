@@ -1039,6 +1039,7 @@ These entries record a native multimodal training route separately from fusion t
 | [Awesome-Multimodality](https://github.com/Yutong-Zhou-cv/Awesome-Multimodality) | General multimodality | Yutong-Zhou-cv |
 | [Awesome-Unified-Multimodal](https://github.com/Purshow/Awesome-Unified-Multimodal) | Unified models | Purshow |
 | [Awesome-Unified-Multimodal](https://github.com/AIDC-AI/Awesome-Unified-Multimodal-Models) | Unified models | AIDC-AI |
+| [Awesome Embodied AI](https://github.com/fendouai/awesome-embodied-ai) | VLA models and embodied AI simulation, datasets, and benchmarks | BotsTest |
 
 ### 7.2 Slides & Survey Papers
 

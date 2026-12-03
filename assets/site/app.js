@@ -1,4 +1,4 @@
-import {PAGE_SIZE, esc, normalize, selectEntries, readState, stateSearch, rowHTML, resourceHTML, bookmark, resolveEntryId, migrateSavedEntries} from './library.js?v=213337d37c2a';
+import {PAGE_SIZE, esc, normalize, selectEntries, readState, stateSearch, rowHTML, resourceHTML, bookmark, resolveEntryId, migrateSavedEntries} from './library.js?v=0570bd8f8ea4';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#entry-dialog');
