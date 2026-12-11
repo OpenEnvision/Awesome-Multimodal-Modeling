@@ -1,9 +1,10 @@
-import {PAGE_SIZE, esc, normalize, selectEntries, readState, stateSearch, rowHTML, resourceHTML, bookmark, resolveEntryId, migrateSavedEntries} from './library.js?v=0570bd8f8ea4';
+import {PAGE_SIZE, esc, normalize, selectEntries, readState, stateSearch, rowHTML, resourceHTML, bookmark, resolveEntryId, migrateSavedEntries} from './library.js?v=476740408dbf';
 
 const $ = selector => document.querySelector(selector);
 const dialog = $('#entry-dialog');
 let catalog, state, saved = new Set(), activeEntry = '', opener = null, toastTimer, searchTimer;
-const expanded = new Set();
+let closingDetail = false;
+const expanded = new Map();
 function toast(message) {
   $('#toast').textContent = message;
   $('#toast').hidden = false;
@@ -12,7 +13,9 @@ function toast(message) {
 }
 function syncURL(push = false, hash = location.hash) {
   const next = location.pathname + stateSearch(state, activeEntry) + hash;
-  if (next !== location.pathname + location.search + location.hash) history[push ? 'pushState' : 'replaceState']({}, '', next);
+  if (next === location.pathname + location.search + location.hash) return;
+  if (push) history.pushState(activeEntry ? {entryDialog: true} : null, '', next);
+  else history.replaceState(history.state, '', next);
 }
 function sidebarChildren(parent) {
   return catalog.sections.filter(s => s.parent === parent).map(s => {
@@ -21,10 +24,14 @@ function sidebarChildren(parent) {
   }).join('');
 }
 function renderSidebar() {
-  $('#category-tree').innerHTML = `<h3 class="sidebar-heading">Collections</h3><button class="category-button ${!state.collection && !state.saved ? 'active' : ''}" data-collection="" aria-pressed="${!state.collection && !state.saved}"><span>All entries</span><span>${catalog.entries.length}</span></button>` + catalog.collections.map(c => {
-    const open = expanded.has(c.id) || state.collection === c.id;
+  const tree = $('#category-tree');
+  const focused = tree.contains(document.activeElement) ? document.activeElement : null;
+  const attribute = focused?.getAttributeNames().find(name => name.startsWith('data-'));
+  tree.innerHTML = `<h3 class="sidebar-heading">Collections</h3><button class="category-button ${!state.collection && !state.saved ? 'active' : ''}" data-collection="" aria-pressed="${!state.collection && !state.saved}"><span>All entries</span><span>${catalog.entries.length}</span></button>` + catalog.collections.map(c => {
+    const open = expanded.get(c.id) ?? (state.collection === c.id);
     return `<div class="category-row"><button class="category-button ${state.collection === c.id && !state.section ? 'active' : ''}" data-collection="${c.id}" aria-pressed="${state.collection === c.id && !state.section}"><span>${c.label}</span><span>${c.count}</span></button><button class="expand-category" data-expand="${c.id}" aria-label="${open ? 'Collapse' : 'Expand'} ${c.label} subcategories" aria-expanded="${open}" aria-controls="sub-${c.id}">›</button></div><div class="subcategories" id="sub-${c.id}" ${open ? '' : 'hidden'}>${sidebarChildren(c.id)}</div>`;
   }).join('') + `<div class="saved-filter"><button class="category-button ${state.saved ? 'active' : ''}" data-saved-view aria-pressed="${state.saved}"><span>Saved entries</span>${bookmark}<span>${saved.size}</span></button></div>`;
+  if (attribute) tree.querySelector(`[${attribute}="${CSS.escape(focused.getAttribute(attribute))}"]`)?.focus({preventScroll:true});
 }
 function renderChips() {
   const chips = [];
@@ -70,12 +77,19 @@ function render({sidebar = true} = {}) {
 }
 function update(patch, {push = true, focus = false, hash = location.hash} = {}) {
   clearTimeout(searchTimer);
-  if (patch.q === undefined && document.activeElement === $('#search')) patch.q = $('#search').value;
+  if (patch.q === undefined) patch.q = $('#search').value;
   state = {...state, ...patch, page: patch.page ?? 1};
   activeEntry = '';
   syncURL(push, hash);
   render();
   if (focus) { $('#results-title').focus({preventScroll:true}); $('#results-title').scrollIntoView({block:'start',behavior:'auto'}); }
+}
+function commitPendingSearch() {
+  clearTimeout(searchTimer);
+  const q = $('#search').value;
+  if (q === state.q) return false;
+  state = {...state, q, page: 1};
+  return true;
 }
 function closeMobileCategories() {
   const wasOpen = $('#category-sidebar').classList.contains('mobile-open') && $('#mobile-categories').getClientRects().length > 0;
@@ -88,33 +102,51 @@ function closeMobileCategories() {
 }
 function detail(e, trigger = null, push = true) {
   if (!e) return;
-  if (trigger) opener = trigger;
+  const wasOpen = dialog.open;
+  if (trigger && !wasOpen) {
+    opener = trigger;
+    if (commitPendingSearch()) render();
+  }
   activeEntry = e.id;
-  syncURL(push);
+  syncURL(push && !wasOpen);
   const collection = catalog.collections.find(c=>c.id===e.collection);
   // Cross-references are conservative: same leading model name and the same paper URL.
   const paperKey = entry => entry.resources.find(r=>/arxiv\.org\/(abs|pdf)\//.test(r.url))?.url.replace('/pdf/','/abs/').replace(/\.pdf$/,'').replace(/v\d+$/,'');
   const related = catalog.entries.filter(other => other.id !== e.id && normalize(other.title.split(':')[0]) === normalize(e.title.split(':')[0]) && paperKey(e) && paperKey(e) === paperKey(other));
-  $('#detail-content').innerHTML = `<p class="detail-category">${esc(collection.label)} / ${esc(e.path.join(' / '))}</p><h2 id="detail-title">${esc(e.title)}</h2><div class="detail-resources">${e.resources.map(resourceHTML).join('')}</div><dl class="detail-fields">${e.fields.filter((f,i)=>i>0 && f.label !== 'Links' && f.value && f.value !== '—' && f.value !== '-').map(f=>`<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join('')}</dl>${related.length ? `<div class="related-entries"><p>Also listed in the source</p>${related.map(r=>`<button data-detail="${r.id}">${esc(catalog.collections.find(c=>c.id===r.collection).label)} / ${esc(r.path.at(-1))} ↗</button>`).join('')}</div>` : ''}<div class="detail-actions"><button class="button" data-detail-save="${e.id}" aria-pressed="${saved.has(e.id)}">${saved.has(e.id) ? 'Saved to your reading list' : 'Save to reading list'} ${bookmark}</button><a href="${esc(e.sourceUrl)}" target="_blank" rel="noopener noreferrer">View original README entry ↗</a></div>`;
-  if (!dialog.open) dialog.showModal();
+  $('#detail-content').innerHTML = `<p class="detail-category">${esc(collection.label)} / ${esc(e.path.join(' / '))}</p><h2 id="detail-title" tabindex="-1">${esc(e.title)}</h2><div class="detail-resources">${e.resources.map(resourceHTML).join('')}</div><dl class="detail-fields">${e.fields.filter((f,i)=>i>0 && f.label !== 'Links' && f.value && f.value !== '—' && f.value !== '-').map(f=>`<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join('')}</dl>${related.length ? `<div class="related-entries"><p>Also listed in the source</p>${related.map(r=>`<button data-detail="${r.id}">${esc(catalog.collections.find(c=>c.id===r.collection).label)} / ${esc(r.path.at(-1))} ↗</button>`).join('')}</div>` : ''}<div class="detail-actions"><button class="button" data-detail-save="${e.id}" aria-pressed="${saved.has(e.id)}">${saved.has(e.id) ? 'Saved to your reading list' : 'Save to reading list'} ${bookmark}</button><a href="${esc(e.sourceUrl)}" target="_blank" rel="noopener noreferrer">View original README entry ↗</a></div>`;
+  if (!wasOpen) dialog.showModal();
+  else if (trigger) $('#detail-title').focus({preventScroll:true});
   dialog.scrollTop = 0;
 }
 function closeDetail() {
+  if (!dialog.open || closingDetail) return;
+  if (history.state?.entryDialog) {
+    closingDetail = true;
+    history.back();
+    return;
+  }
   activeEntry = '';
-  if (dialog.open) dialog.close();
   syncURL();
-  const restored = opener?.isConnected ? opener : document.querySelector(`[data-detail="${opener?.dataset.detail || ''}"]`);
-  restored?.focus({preventScroll:true});
+  hideDetail();
+}
+function hideDetail() {
+  dialog.close();
+  const selector = opener?.classList.contains('more-links') ? '.more-links' : '.entry-title';
+  const restored = opener?.isConnected ? opener : opener && $(`${selector}[data-detail="${opener.dataset.detail}"]`);
+  (restored ?? $('#results-title')).focus({preventScroll:true});
+  opener = null;
 }
 function save(id) {
   const focusedSave = document.activeElement?.getAttribute('data-save');
   if (saved.has(id)) saved.delete(id); else saved.add(id);
   let persisted = true;
   try { localStorage.setItem('openenvision-reading-list-v1', JSON.stringify([...saved])); } catch { persisted = false; }
+  commitPendingSearch();
   render();
   if (activeEntry) { detail(catalog.entries.find(e=>e.id===activeEntry),null,false); $('[data-detail-save]')?.focus({preventScroll:true}); }
-  else if (focusedSave) document.querySelector(`[data-save="${focusedSave}"]`)?.focus({preventScroll:true});
-  toast(persisted ? saved.has(id) ? 'Saved to your reading list.' : 'Removed from your reading list.' : 'Saved for this visit. Browser storage is unavailable.');
+  else if (focusedSave) ($(`[data-save="${focusedSave}"]`) ?? $('#results-title')).focus({preventScroll:true});
+  const message = saved.has(id) ? 'Saved to your reading list.' : 'Removed from your reading list.';
+  toast(persisted ? message : `${message} This change applies to this visit. Browser storage is unavailable.`);
 }
 async function init() {
   try {
@@ -154,14 +186,14 @@ async function init() {
       else if (target.hasAttribute('data-expand')) {
         const id=target.dataset.expand, el=$(`#sub-${id}`), open=el.hidden;
         el.hidden=!open;target.setAttribute('aria-expanded',String(open));target.setAttribute('aria-label',`${open?'Collapse':'Expand'} ${catalog.collections.find(c=>c.id===id).label} subcategories`);
-        if(open)expanded.add(id);else expanded.delete(id);
+        expanded.set(id, open);
       } else if (target.hasAttribute('data-saved-view')) {update({saved:true,collection:'',section:'',q:'',year:'',resource:''});closeMobileCategories();}
       else if (target.hasAttribute('data-save')) save(target.dataset.save);
       else if (target.hasAttribute('data-detail-save')) save(target.dataset.detailSave);
       else if (target.hasAttribute('data-detail')) detail(catalog.entries.find(e=>e.id===target.dataset.detail),target);
       else if (target.hasAttribute('data-page')) update({page:Number(target.dataset.page)},{focus:true});
-      else if (target.hasAttribute('data-clear')) update({[target.dataset.clear]:''});
-      else if (target.hasAttribute('data-reset')) update({q:'',collection:'',section:'',year:'',resource:'',saved:false,sort:'readme'});
+      else if (target.hasAttribute('data-clear')) update({[target.dataset.clear]:''},{focus:true});
+      else if (target.hasAttribute('data-reset')) update({q:'',collection:'',section:'',year:'',resource:'',saved:false,sort:'readme'},{focus:true});
     });
     $('#mobile-categories').addEventListener('click',()=>{const open=$('#category-sidebar').classList.toggle('mobile-open');$('#mobile-categories').setAttribute('aria-expanded',String(open));});
     $('#share-view').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);toast('Link copied. Your filters are included.');}catch{toast('Copy the page address to share this view.');}});
@@ -169,7 +201,17 @@ async function init() {
     dialog.addEventListener('cancel',event=>{event.preventDefault();closeDetail();});
     dialog.addEventListener('click',event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)closeDetail();}});
     document.addEventListener('keydown',event=>{if(event.key==='/'&&!dialog.open&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.activeElement.isContentEditable){event.preventDefault();$('#search').focus();}});
-    window.addEventListener('popstate',()=>{clearTimeout(searchTimer);state=readState(location.search,catalog);const id=new URLSearchParams(location.search).get('entry');activeEntry=resolveEntryId(catalog,id);render();if(activeEntry)detail(catalog.entries.find(e=>e.id===activeEntry),null,false);else if(dialog.open)dialog.close();});
+    window.addEventListener('popstate',()=>{
+      clearTimeout(searchTimer);
+      closingDetail = false;
+      state = readState(location.search, catalog);
+      activeEntry = resolveEntryId(catalog, new URLSearchParams(location.search).get('entry'));
+      render();
+      if (activeEntry) {
+        if (!dialog.open) opener = $(`.entry-title[data-detail="${activeEntry}"]`);
+        detail(catalog.entries.find(e=>e.id===activeEntry),null,false);
+      } else if (dialog.open) hideDetail();
+    });
   } catch (error) { $('#load-error').hidden=false; console.error('Research library:',error); }
 }
 init();

@@ -38,6 +38,9 @@ const server=createServer((req,res)=>{
     if(url.pathname==='/'||url.pathname===base.slice(0,-1)){res.writeHead(302,{Location:base+url.search});res.end();return;}
     if(!url.pathname.startsWith(base)){res.writeHead(404);res.end('Not found');return;}
     const path=decodeURIComponent(url.pathname.slice(base.length));
+    if(path&&!path.endsWith('/')&&!files.has(path)&&files.has(path+'/index.html')){
+      res.writeHead(302,{Location:url.pathname+'/'+url.search});res.end();return;
+    }
     const file=path.endsWith('/') ? path+'index.html' : path||'index.html';
     if(!files.has(file)){res.writeHead(404);res.end('Not found');return;}
     const data=files.get(file);

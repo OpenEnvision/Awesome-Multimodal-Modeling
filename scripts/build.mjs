@@ -59,8 +59,10 @@ export async function build({write=true}={}) {
   files.set('index.html',html);
   files.set('assets/site/catalog.json',JSON.stringify(catalog));
   files.set('.nojekyll','');
-  files.set('robots.txt','User-agent: *\nAllow: /\nSitemap: https://openenvision.github.io/Awesome-Multimodal-Modeling/sitemap.xml\n');
-  files.set('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://openenvision.github.io/Awesome-Multimodal-Modeling/</loc></url></urlset>');
+  const canonicalUrl = html.match(/<link rel="canonical" href="(https:\/\/[^"]+\/)">/)?.[1];
+  if (!canonicalUrl) throw new Error('Missing site URL in the canonical link');
+  files.set('robots.txt',`User-agent: *\nAllow: /\nSitemap: ${new URL('sitemap.xml', canonicalUrl)}\n`);
+  files.set('sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${esc(canonicalUrl)}</loc></url></urlset>`);
   files.set('README.md',markdown);
   for(const name of staticPages) files.set(name,await readFile(resolve(root,name)));
   if(write) {
