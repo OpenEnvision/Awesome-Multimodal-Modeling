@@ -710,6 +710,7 @@ Pixel, semantic, learnable-query, and hybrid encoding describe a separate repres
 | OneCat <!-- entry:5c430fa9476e --> | arXiv 2025 | [Paper](https://arxiv.org/abs/2509.03498) [Code](https://github.com/onecat-ai/OneCAT) | image + text | Pure decoder-only unified U+G | visual understanding, visual generation |
 | Uni-X <!-- entry:716ca104caa7 --> | arXiv 2025 | [Paper](https://arxiv.org/abs/2509.24365) [Code](https://github.com/CURRENTF/Uni-X) | image + text | Two-end-separated architecture mitigating modality conflict | visual understanding, visual generation |
 | Emu3 <!-- entry:27e49a245507 --> | arXiv 2024 | [Paper](https://arxiv.org/abs/2409.18869) [Code](https://github.com/baaivision/Emu3) | image + video + text | Early-fusion native autoregressive model; see [NMM / Early Fusion](#52-early-fusion-nmms) for architectural classification | visual understanding, visual generation |
+| Ψ-0.6 <!-- entry:63558ca4-4b33-4db4-bdc4-e9d6d885f432 --> | arXiv 2026-10-23 | [Paper](https://arxiv.org/abs/2610.32177) [Project](https://neuroailab.github.io/psi-website/blog/psi-0-6.html) [GitHub](https://github.com/neuroailab/psi-0.6) | image + video + text + geometry | 8B autoregressive transformer with separately trained, frozen RGB, depth and flow patch quantizers. Learns to select intermediate streams for visual reasoning. | visual understanding + generation |
 
 ##### Semantic Encoding
 
